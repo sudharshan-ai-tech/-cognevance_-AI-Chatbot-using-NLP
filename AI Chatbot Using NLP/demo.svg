@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620">
+  <rect width="1000" height="620" fill="#eef2ff"/><rect x="170" y="42" width="660" height="536" rx="22" fill="#fff" stroke="#dbe1f3"/>
+  <path d="M192 42h616a22 22 0 0 1 22 22v78H170V64a22 22 0 0 1 22-22" fill="#3949ab"/>
+  <text x="210" y="88" fill="white" font-family="Arial" font-size="23" font-weight="bold">✦  NLP Chatbot</text><text x="210" y="113" fill="#dbe4ff" font-family="Arial" font-size="15">Intent-aware conversational assistant</text><text x="730" y="91" fill="#bbf7d0" font-family="Arial" font-size="14">● Online</text>
+  <rect x="204" y="177" width="420" height="67" rx="14" fill="#e8eaf6"/><text x="220" y="207" fill="#172033" font-family="Arial" font-size="16">Hi! I’m ready to chat. Ask me a question</text><text x="220" y="229" fill="#172033" font-family="Arial" font-size="16">or tell me what’s on your mind.</text>
+  <rect x="507" y="274" width="285" height="47" rx="14" fill="#3949ab"/><text x="525" y="303" fill="white" font-family="Arial" font-size="16">How are you today?</text>
+  <rect x="204" y="350" width="355" height="48" rx="14" fill="#e8eaf6"/><text x="220" y="380" fill="#172033" font-family="Arial" font-size="16">I’m doing well, thank you!</text><text x="208" y="423" fill="#64748b" font-family="Arial" font-size="13">Intent: question · Dialogue act: question · Match: 73%</text>
+  <line x1="170" x2="830" y1="500" y2="500" stroke="#e2e8f0"/><rect x="204" y="520" width="475" height="38" rx="9" fill="white" stroke="#cbd5e1"/><text x="220" y="545" fill="#94a3b8" font-family="Arial" font-size="15">Write a message…</text><rect x="695" y="520" width="92" height="38" rx="9" fill="#3949ab"/><text x="720" y="545" fill="white" font-family="Arial" font-size="15" font-weight="bold">Send</text>
+</svg>
