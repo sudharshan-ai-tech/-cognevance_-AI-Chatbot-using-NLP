@@ -1,0 +1,298 @@
+%pip install pandas scikit-learn nltk
+
+
+import sys
+import subprocess
+from pathlib import Path
+from zipfile import ZipFile
+import re
+
+
+try:
+    import pandas as pd
+    from nltk.tokenize import wordpunct_tokenize
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.neighbors import NearestNeighbors
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score
+except ModuleNotFoundError:
+    subprocess.check_call([
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "pandas",
+        "scikit-learn",
+        "nltk"
+    ])
+
+    import pandas as pd
+    from nltk.tokenize import wordpunct_tokenize
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.neighbors import NearestNeighbors
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score
+
+
+
+
+ZIP_PATH = Path(r"C:\Users\mmuni\Downloads\Training Dataset.zip")
+DATA_DIR = Path("data")
+
+if not ZIP_PATH.exists():
+    raise FileNotFoundError(
+        "Training Dataset.zip was not found.\n"
+        f"Expected location: {ZIP_PATH}\n"
+        "Update ZIP_PATH with the correct file location."
+    )
+
+DATA_DIR.mkdir(exist_ok=True)
+
+if not (DATA_DIR / "train.csv").exists():
+    with ZipFile(ZIP_PATH, "r") as zip_file:
+        zip_file.extractall(DATA_DIR)
+
+print("Dataset extracted successfully.")
+
+
+
+def clean_text(text):
+    """Clean and tokenize text."""
+    text = str(text).replace("\n", " ").replace("\t", " ")
+    text = text.lower().strip()
+    text = re.sub(r"\s+", " ", text)
+
+    # NLTK tokenizer
+    text = " ".join(wordpunct_tokenize(text))
+
+    # Fix punctuation spacing
+    text = re.sub(r"\s+([?.!,])", r"\1", text)
+
+    return text
+
+
+def parse_dialogue(value):
+    """
+    Extract individual dialogue turns.
+
+    The supplied dataset uses a special format:
+    - 'normal dialogue turn'
+    - ""dialogue turn containing apostrophes""
+    """
+    raw_text = str(value).strip()
+
+    matches = re.findall(
+        r'""(.*?)""|\'(.*?)\'',
+        raw_text,
+        flags=re.DOTALL
+    )
+
+    turns = []
+
+    for double_quoted, single_quoted in matches:
+        turn = double_quoted if double_quoted else single_quoted
+        turn = clean_text(turn)
+
+        if turn:
+            turns.append(turn)
+
+    return turns
+
+
+def parse_labels(value):
+    """Convert labels like [1 2 3] to integers."""
+    return [int(number) for number in re.findall(r"\d+", str(value))]
+
+
+def create_examples(csv_file):
+    """
+    Create chatbot examples:
+    input message -> next conversation response
+    """
+    dataset = pd.read_csv(csv_file)
+    examples = []
+
+    for _, row in dataset.iterrows():
+        turns = parse_dialogue(row["dialog"])
+        acts = parse_labels(row["act"])
+
+        for index in range(len(turns) - 1):
+            examples.append({
+                "message": turns[index],
+                "response": turns[index + 1],
+                "act": acts[index] if index < len(acts) else 0
+            })
+
+    return pd.DataFrame(examples).drop_duplicates(
+        subset=["message", "response"]
+    )
+
+
+# ==========================================================
+# LOAD TRAINING DATA
+# ==========================================================
+
+print("Preparing training examples...")
+
+train_examples = create_examples(DATA_DIR / "train.csv")
+
+if len(train_examples) == 0:
+    raise ValueError(
+        "No examples were found. Check that data/train.csv is valid."
+    )
+
+print(f"Training examples created: {len(train_examples):,}")
+
+
+# ==========================================================
+# TRAIN NLP CHATBOT MODEL
+# ==========================================================
+
+print("Training chatbot model...")
+
+# Convert text into numerical TF-IDF features
+vectorizer = TfidfVectorizer(
+    ngram_range=(1, 2),
+    min_df=2,
+    sublinear_tf=True
+)
+
+X_train = vectorizer.fit_transform(train_examples["message"])
+
+# Finds the closest similar message
+retriever = NearestNeighbors(
+    n_neighbors=1,
+    metric="cosine",
+    algorithm="brute"
+)
+
+retriever.fit(X_train)
+
+# Dialogue act classifier
+# 1 = inform, 2 = question, 3 = directive, 4 = commissive
+act_model = LogisticRegression(
+    max_iter=500,
+    class_weight="balanced"
+)
+
+act_model.fit(X_train, train_examples["act"])
+
+responses = train_examples["response"].tolist()
+
+print("Chatbot model trained successfully.")
+
+
+# ==========================================================
+# INTENT RECOGNITION AND RESPONSE GENERATION
+# ==========================================================
+
+ACT_NAMES = {
+    0: "other",
+    1: "inform",
+    2: "question",
+    3: "directive",
+    4: "commissive"
+}
+
+
+def detect_intent(message):
+    """Recognize basic user intent."""
+    message = clean_text(message)
+
+    if any(word in message for word in [
+        "hello", "hi", "hey", "good morning", "good evening"
+    ]):
+        return "greeting"
+
+    if any(word in message for word in [
+        "bye", "goodbye", "see you", "later"
+    ]):
+        return "farewell"
+
+    if "thank" in message:
+        return "thanks"
+
+    if "?" in message or message.startswith((
+        "what", "why", "how", "where", "when", "who", "can you"
+    )):
+        return "question"
+
+    return "conversation"
+
+
+def chatbot_reply(message):
+    """Generate a chatbot response."""
+    message = clean_text(message)
+    intent = detect_intent(message)
+
+    # Predefined responses for common social intents
+    if intent == "greeting":
+        return "Hello! What would you like to talk about?", intent, "social", 1.0
+
+    if intent == "farewell":
+        return "Goodbye! Have a great day.", intent, "social", 1.0
+
+    if intent == "thanks":
+        return "You're welcome!", intent, "social", 1.0
+
+    # Retrieve nearest training message
+    message_vector = vectorizer.transform([message])
+    distance, index = retriever.kneighbors(message_vector)
+
+    confidence = 1 - float(distance[0][0])
+    response_index = int(index[0][0])
+
+    predicted_act = int(act_model.predict(message_vector)[0])
+    dialogue_act = ACT_NAMES.get(predicted_act, "other")
+
+    # Avoid irrelevant answers for weak matches
+    if confidence >= 0.16:
+        response = responses[response_index]
+    elif intent == "question":
+        response = "That is an interesting question. Could you tell me more?"
+    else:
+        response = "I am not sure I understood. Could you rephrase that?"
+
+    return response, intent, dialogue_act, confidence
+
+
+# ==========================================================
+# VALIDATION ACCURACY
+# ==========================================================
+
+validation_examples = create_examples(DATA_DIR / "validation.csv")
+
+if len(validation_examples) > 0:
+    X_validation = vectorizer.transform(validation_examples["message"])
+    predictions = act_model.predict(X_validation)
+
+    accuracy = accuracy_score(validation_examples["act"], predictions)
+
+    print(f"Validation dialogue-act accuracy: {accuracy:.2%}")
+
+
+# ==========================================================
+# START CHATBOT
+# ==========================================================
+
+print("\nChatbot is ready. Type 'quit' to stop.\n")
+
+while True:
+    user_message = input("You: ").strip()
+
+    if user_message.lower() in ["quit", "exit", "stop"]:
+        print("Bot: Goodbye!")
+        break
+
+    if not user_message:
+        print("Bot: Please enter a message.\n")
+        continue
+
+    response, intent, dialogue_act, confidence = chatbot_reply(user_message)
+
+    print("Bot:", response)
+    print(
+        f"Intent: {intent} | "
+        f"Dialogue Act: {dialogue_act} | "
+        f"Confidence: {confidence:.0%}\n"
+    )
